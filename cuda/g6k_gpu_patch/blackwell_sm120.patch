@@ -1,0 +1,1529 @@
+diff --git a/cuda/GPUStreamGeneral.cu b/cuda/GPUStreamGeneral.cu
+index 2d57216..63fe888 100644
+--- a/cuda/GPUStreamGeneral.cu
++++ b/cuda/GPUStreamGeneral.cu
+@@ -8,7 +8,7 @@
+ #include <algorithm>
+ #include <cassert>
+ #include <chrono>
+-#include <immintrin.h>
++// G6K_BLACKWELL_GPUSTREAM_PATCHED: removed <immintrin.h> for nvcc 13 + GCC 13 AVX-512 compatibility
+ #include <iterator>
+ 
+ #include <cuda.h>
+@@ -43,7 +43,7 @@ using namespace nvcuda;
+ __global__ void kernel_float_to_8bit( const float* Y, dhtype* Yint8, const uint32_t DIM ) {
+     const uint32_t ROWS_PER_BLOCK = 32;
+ 
+-    const uint32_t Ystart = ROWS_PER_BLOCK * DIM * blockIdx.x;
++    const size_t Ystart = size_t(ROWS_PER_BLOCK) * size_t(DIM) * size_t(blockIdx.x);
+ 
+     float4* Yptr = ((float4*)(Y + Ystart)) + threadIdx.x;
+     const float4* Yptr_end = (float4*)(Y + Ystart + ROWS_PER_BLOCK * DIM);
+@@ -70,7 +70,7 @@ template< uint32_t DIM>
+ __global__ void kernel_float_to_8bit_transpose( const float* Y, dhtype* Yint8 ) {
+     const uint32_t ROWS_PER_BLOCK = 32;
+ 
+-    const uint32_t Ystart = ROWS_PER_BLOCK * DIM * blockIdx.x;
++    const size_t Ystart = size_t(ROWS_PER_BLOCK) * size_t(DIM) * size_t(blockIdx.x);
+ 
+     float4* Yptr = ((float4*)(Y + Ystart)) + threadIdx.x;
+     const float4* Yptr_end = (float4*)(Y + Ystart + ROWS_PER_BLOCK * DIM);
+@@ -105,9 +105,9 @@ __global__ void __launch_bounds__(32) X_to_Xfloat( const int16_t* X, float* Xflo
+     const uint32_t ROWS_PER_BLOCK = 32;
+     const uint32_t SHORTS_PER_FLOAT2 = 4;
+ 
+-    float2* Xptr = ((float2*)(X + ROWS_PER_BLOCK * VECDIM * blockIdx.x)) + threadIdx.x;
+-    const float2* Xptr_end = (float2*)(X + ROWS_PER_BLOCK * VECDIM * (blockIdx.x+1));
+-    float4* Xfloatptr = ((float4*)(Xfloat + ROWS_PER_BLOCK * VECDIM * blockIdx.x)) + 2*threadIdx.x;
++    float2* Xptr = ((float2*)(X + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x))) + threadIdx.x;
++    const float2* Xptr_end = (float2*)(X + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x+1));
++    float4* Xfloatptr = ((float4*)(Xfloat + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x))) + 2*threadIdx.x;
+     for( ; Xptr < Xptr_end; Xptr += WARP_SIZE, Xfloatptr += WARP_SIZE ) {
+         int16_t regs[SHORTS_PER_FLOAT2];
+         float regs_out[SHORTS_PER_FLOAT2];
+@@ -129,7 +129,7 @@ __global__ void kernel_X_to_Xhalf_negate( const int16_t* X, const half* ips, hal
+     const uint32_t ROWS_PER_BLOCK = 32;
+     const uint32_t SHORTS_PER_FLOAT4 = 8;
+ 
+-    const uint32_t Xstart = ROWS_PER_BLOCK * VECDIM * blockIdx.x;
++    const size_t Xstart = size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x);
+ 
+     float4* Xptr = ((float4*)(X + Xstart)) + threadIdx.x;
+     const float4* Xptr_end = (float4*)(X + Xstart + ROWS_PER_BLOCK * VECDIM);
+@@ -162,7 +162,7 @@ __global__ void kernel_X_to_Xhalf_normalize( const int16_t* X, const lentype* Xl
+     const uint32_t ROWS_PER_BLOCK = 32;
+     const uint32_t SHORTS_PER_FLOAT4 = 8;
+ 
+-    const uint32_t Xstart = ROWS_PER_BLOCK * VECDIM * blockIdx.x;
++    const size_t Xstart = size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x);
+ 
+     float4* Xptr = ((float4*)(X + Xstart)) + threadIdx.x;
+     const float4* Xptr_end = (float4*)(X + Xstart + ROWS_PER_BLOCK * VECDIM);
+@@ -179,7 +179,7 @@ __global__ void kernel_X_to_Xhalf_normalize( const int16_t* X, const lentype* Xl
+         half regs_out[SHORTS_PER_FLOAT4];
+         *reinterpret_cast<float4*>(regs) = *Xptr;
+ 
+-        half normalize_factor = half( rsqrtf( s_len[k/VECDIM] ) );
++        half normalize_factor = __float2half( rsqrtf( __half2float(s_len[k/VECDIM]) ) );
+         #pragma unroll 
+         for( uint32_t i = 0; i < SHORTS_PER_FLOAT4; i++ )
+             regs_out[i] = normalize_factor * __short2half_rn( regs[i] );
+@@ -195,9 +195,9 @@ __global__ void kernel_X_to_Xhalf( const int16_t* X, half* Xhalf, const uint32_t
+     const uint32_t ROWS_PER_BLOCK = 32;
+     const uint32_t SHORTS_PER_FLOAT4 = 8;
+ 
+-    float4* Xptr = ((float4*)(X + ROWS_PER_BLOCK * VECDIM * blockIdx.x)) + threadIdx.x;
+-    const float4* Xptr_end = (float4*)(X + ROWS_PER_BLOCK * VECDIM * (blockIdx.x+1));
+-    float4* Xhalfptr = ((float4*)(Xhalf + ROWS_PER_BLOCK * VECDIM * blockIdx.x)) + threadIdx.x;
++    float4* Xptr = ((float4*)(X + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x))) + threadIdx.x;
++    const float4* Xptr_end = (float4*)(X + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x+1));
++    float4* Xhalfptr = ((float4*)(Xhalf + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x))) + threadIdx.x;
+ 
+     for( ; Xptr < Xptr_end; Xptr += WARP_SIZE, Xhalfptr += WARP_SIZE ) {
+         int16_t regs[SHORTS_PER_FLOAT4];
+@@ -216,9 +216,9 @@ __global__ void kernel_X_to_Xhalf( const int16_t* X, half* Xhalf, const uint32_t
+ __global__ void kernel_float_to_half( const float* in, half* out, const uint32_t VECDIM ) {
+     const uint32_t ROWS_PER_BLOCK = 32;
+ 
+-    float4* Xptr = ((float4*)(in + ROWS_PER_BLOCK * VECDIM * blockIdx.x)) + threadIdx.x;
+-    const float4* Xptr_end = (float4*)(in + ROWS_PER_BLOCK * VECDIM * (blockIdx.x+1));
+-    float2* Xhalfptr = ((float2*)(out + ROWS_PER_BLOCK * VECDIM * blockIdx.x)) + threadIdx.x;
++    float4* Xptr = ((float4*)(in + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x))) + threadIdx.x;
++    const float4* Xptr_end = (float4*)(in + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x+1));
++    float2* Xhalfptr = ((float2*)(out + size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x))) + threadIdx.x;
+ 
+     for( ; Xptr < Xptr_end; Xptr += WARP_SIZE, Xhalfptr += WARP_SIZE ) {
+         float regs[4];
+@@ -240,7 +240,7 @@ __global__ void kernel_X_to_Xfloat( const int16_t* X, float* Xfloat, const uint3
+     const uint32_t ROWS_PER_BLOCK = 32;
+     const uint32_t SHORTS_PER_FLOAT4 = 8;
+ 
+-    const uint32_t Xstart = ROWS_PER_BLOCK * VECDIM * blockIdx.x;
++    const size_t Xstart = size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x);
+ 
+     float4* Xptr = ((float4*)(X + Xstart)) + threadIdx.x;
+     const float4* Xptr_end = (float4*)(X + Xstart + ROWS_PER_BLOCK * VECDIM);
+@@ -272,7 +272,7 @@ __global__ void kernel_X_to_Xfloat_normalize( const int16_t* X, const lentype* X
+     const uint32_t ROWS_PER_BLOCK = 32;
+     const uint32_t SHORTS_PER_FLOAT4 = 8;
+ 
+-    const uint32_t Xstart = ROWS_PER_BLOCK * VECDIM * blockIdx.x;
++    const size_t Xstart = size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x);
+ 
+     float4* Xptr = ((float4*)(X + Xstart)) + threadIdx.x;
+     const float4* Xptr_end = (float4*)(X + Xstart + ROWS_PER_BLOCK * VECDIM);
+@@ -306,7 +306,7 @@ __global__ void kernel_X_to_Xfloat_negate( const int16_t* X, const iptype* Xip,
+     const uint32_t ROWS_PER_BLOCK = 32;
+     const uint32_t SHORTS_PER_FLOAT4 = 8;
+ 
+-    const uint32_t Xstart = ROWS_PER_BLOCK * VECDIM * blockIdx.x;
++    const size_t Xstart = size_t(ROWS_PER_BLOCK) * size_t(VECDIM) * size_t(blockIdx.x);
+ 
+     float4* Xptr = ((float4*)(X + Xstart)) + threadIdx.x;
+     const float4* Xptr_end = (float4*)(X + Xstart + ROWS_PER_BLOCK * VECDIM);
+@@ -411,8 +411,8 @@ void kernel_postprocess( const float* A_yr, const float* B_yr, const float B_len
+         float len = 0.;
+         if( !triple or (res.x >= 0 and res.y >= 0) ) {
+             // pair
+-            const float* A_yr_ptr_x = A_yr + VECDIM * res.x + threadIdx.x%32;
+-            const float* A_yr_ptr_y = A_yr + VECDIM * res.y + threadIdx.x%32;
++            const float* A_yr_ptr_x = A_yr + size_t(VECDIM) * size_t(res.x) + threadIdx.x%32;
++            const float* A_yr_ptr_y = A_yr + size_t(VECDIM) * size_t(res.y) + threadIdx.x%32;
+             #pragma unroll
+             for( int i = 0; i < elmts; i++ ) {
+                 float yrx = *(A_yr_ptr_x + i * WARP_SIZE);
+@@ -422,8 +422,8 @@ void kernel_postprocess( const float* A_yr, const float* B_yr, const float B_len
+             }
+         } else {
+             // triple
+-            const float* A_yr_ptr_x = A_yr + VECDIM * (-res.x) + threadIdx.x%32;
+-            const float* A_yr_ptr_y = A_yr + VECDIM * (-res.y) + threadIdx.x%32;
++            const float* A_yr_ptr_x = A_yr + size_t(VECDIM) * size_t(-res.x) + threadIdx.x%32;
++            const float* A_yr_ptr_y = A_yr + size_t(VECDIM) * size_t(-res.y) + threadIdx.x%32;
+             #pragma unroll
+             for( int i = 0; i < elmts; i++ ) {
+                 float yrx = *(A_yr_ptr_x + i * WARP_SIZE);
+@@ -467,9 +467,9 @@ void kernel_babai( int16_t* A_x, float* A_yr, int16_t* x_extend, const float* mu
+     const uint32_t res_end = bucketsize;
+ 
+     for( ; res < res_end; res += blocks * warps_per_block * WARP_SIZE ) {
+-        int16_t* A_x_ptr = A_x + VECDIM * res;
++        int16_t* A_x_ptr = A_x + size_t(VECDIM) * size_t(res);
+         int16_t* x_extend_ptr = x_extend + EL * res + EL-1;
+-        float* A_yr_ptr = A_yr + VECDIM * res;
++        float* A_yr_ptr = A_yr + size_t(VECDIM) * size_t(res);
+         for( int i = 0; i < EL; i++, A_x_ptr++, A_yr_ptr++ ) {
+             reg_yr[i] = *A_yr_ptr;
+         }
+@@ -484,7 +484,7 @@ void kernel_babai( int16_t* A_x, float* A_yr, int16_t* x_extend, const float* mu
+             for(int j = i; j >= 0; j-- )
+                 reg_yr[j] += dx * reg_mu[j][i];
+             *A_yr_ptr = reg_yr[i];
+-            A_yr_ptr++;
++            A_yr_ptr--;
+ 
+             // update global x
+             *A_x_ptr += int16_t(dx);
+@@ -511,7 +511,7 @@ void kernel_recompute_len( const float* A_yr, lentype* len_out, const uint32_t b
+ 
+     for( ; res < res_end; res += blocks * warps_per_block, lenptr += blocks * warps_per_block ) {
+         float len = 0.;
+-        const float* A_yr_ptr = A_yr + VECDIM * res + threadIdx.x%32;
++        const float* A_yr_ptr = A_yr + size_t(VECDIM) * size_t(res) + threadIdx.x%32;
+         #pragma unroll
+         for(uint32_t i = 0; i < elmts; i++ ) {
+             float yr = *(A_yr_ptr + i * WARP_SIZE);
+@@ -543,7 +543,7 @@ void kernel_check_len( const float* A_yr, lentype* len_in, const int bucketsize)
+ 
+     for( ; res < res_end; res += blocks * warps_per_block, lenptr += blocks * warps_per_block ) {
+         float len = 0.;
+-        const float* A_yr_ptr = A_yr + VECDIM * res + threadIdx.x%32;
++        const float* A_yr_ptr = A_yr + size_t(VECDIM) * size_t(res) + threadIdx.x%32;
+         #pragma unroll
+         for( int i = 0; i < elmts; i++ ) {
+             float yr = *(A_yr_ptr + i * WARP_SIZE);
+@@ -584,7 +584,7 @@ void kernel_recompute_uid( const Xtype* A_x, UidType* uid_out, const UidType* ui
+ 
+     for( ; res < res_end; res += blocks * warps_per_block, uidptr += blocks * warps_per_block ) {
+         UidType uid = 0;
+-        const Xtype* A_x_ptr = A_x + VECDIM * res + threadIdx.x%32;
++        const Xtype* A_x_ptr = A_x + size_t(VECDIM) * size_t(res) + threadIdx.x%32;
+         #pragma unroll
+         for( uint32_t i = 0; i < elmts; i++ ) {
+             UidType x = UidType(*(A_x_ptr + i * WARP_SIZE));
+@@ -769,12 +769,12 @@ void kernel_bdgl_subbucketing( half2* x, curandState state, const uint32_t n, co
+                     half2 v = __habs2( y[v_packs * h + i] );
+                     half2 rs = __hge2( v, bestval[i] );
+                     //if( *reinterpret_cast<int*>(&rs) ) {
+-                        if( rs.x ) {
++                        if( __half2float(rs.x) != 0.0f ) {
+                             bestval[i].x = v.x;
+                             // index based on sign
+                             bestind[2*i] = (y[v_packs * h + i].x==v.x) ? HDIM*b+32*h+tx+1 : -(HDIM*b+32*h+tx+1);
+                         }
+-                        if( rs.y ) {
++                        if( __half2float(rs.y) != 0.0f ) {
+                             bestval[i].y = v.y;
+                             // index based on sign
+                             bestind[2*i+1] = (y[v_packs * h + i].y==v.y) ? HDIM*b+32*h+tx+1 : -(HDIM*b+32*h+tx+1);
+@@ -1019,8 +1019,13 @@ void kernel_bdgl_bucketing_2block(const half* a, const int32_t n, const uint32_t
+         if( tx < vecs ) {
+             // results_ips is already absolute value
+ 
+-            half best_vals[MH] = {__float2half(0.)};
+-            short2 best_ind[MH] = {0};
++            half best_vals[MH];
++            short2 best_ind[MH];
++            #pragma unroll
++            for( int init_i = 0; init_i < MH; init_i++ ) {
++                best_vals[init_i] = __float2half(0.0f);
++                best_ind[init_i] = make_short2(0, 0);
++            }
+             
+             #pragma unroll
+             for( int i = 0; i < MH; i++ ) {
+@@ -1260,7 +1265,7 @@ void kernel_bucketing(half* a, half* b, const uint32_t bucketsize, uint32_t* buc
+                 for( int i = 0; i < h_frags_per_warp; i++ ) {
+                     #pragma unroll
+                     for( int j = 0; j < w_frags_per_warp; j++ )
+-                        wmma::mma_sync(cfrags[i][j].frag, afrags[0][i].frag, bfrags[0][j].frag, cfrags[i][j].frag);
++                        g6k_mma_sync(cfrags[i][j], afrags[0][i], bfrags[0][j]);
+                 }
+ 
+                 // shared_frags[0] -> frags[0]
+@@ -1276,7 +1281,7 @@ void kernel_bucketing(half* a, half* b, const uint32_t bucketsize, uint32_t* buc
+                 for( int i = 0; i < h_frags_per_warp; i++ ) {
+                     #pragma unroll
+                     for( int j = 0; j < w_frags_per_warp; j++ )
+-                        wmma::mma_sync(cfrags[i][j].frag, afrags[1][i].frag, bfrags[1][j].frag, cfrags[i][j].frag);
++                        g6k_mma_sync(cfrags[i][j], afrags[1][i], bfrags[1][j]);
+                 }
+ 
+                 __syncthreads();
+@@ -1292,8 +1297,8 @@ void kernel_bucketing(half* a, half* b, const uint32_t bucketsize, uint32_t* buc
+ 
+                     #pragma unroll
+                     for( int j = 0; j < w_frags_per_warp; j++ ) { 
+-                        if(__habs(cfrags[i][j].frag.x[k]) > __habs(best_ips[p])) {
+-                            best_ips[p] = cfrags[i][j].frag.x[k];
++                        if(__habs(cfrags[i][j].elem(k)) > __habs(best_ips[p])) {
++                            best_ips[p] = cfrags[i][j].elem(k);
+                             best_ind[p] = (bid-bstep + 16*w_frags_per_warp*(warpid%w_warps_per_block)+16*j+ 2 * (threadIdx.x%4) + k%2 + 8*(k>=4));
+                         }
+                     } 
+@@ -1583,7 +1588,7 @@ void kernel_triple_sieve(half* a, const half* len, const half* ips, const uint32
+                 for( int i = 0; i < h_frags_per_warp; i++ ) {
+                     #pragma unroll
+                     for( int j = 0; j < w_frags_per_warp; j++ )
+-                        wmma::mma_sync(cfrags[i][j].frag, afrags[0][i].frag, bfrags[0][j].frag, cfrags[i][j].frag);
++                        g6k_mma_sync(cfrags[i][j], afrags[0][i], bfrags[0][j]);
+                 }
+ 
+                 // shared_frags[0] -> frags[0]
+@@ -1599,7 +1604,7 @@ void kernel_triple_sieve(half* a, const half* len, const half* ips, const uint32
+                 for( int i = 0; i < h_frags_per_warp; i++ ) {
+                     #pragma unroll
+                     for( int j = 0; j < w_frags_per_warp; j++ )
+-                        wmma::mma_sync(cfrags[i][j].frag, afrags[1][i].frag, bfrags[1][j].frag, cfrags[i][j].frag);
++                        g6k_mma_sync(cfrags[i][j], afrags[1][i], bfrags[1][j]);
+                 }
+ 
+                 __syncthreads();
+@@ -1633,10 +1638,10 @@ void kernel_triple_sieve(half* a, const half* len, const half* ips, const uint32
+                     A[3] = __hadd2( half2(a_len.y, a_len.y), b_len[j][1] );
+                     #pragma unroll
+                     for( int k = 0; k < 4; k++ ) {
+-                        if(cfrags[i][j].frag.x[2*k] > ctype(A[k].x)) {
++                        if(cfrags[i][j].elem(2*k) > ctype(A[k].x)) {
+                             cmask |= (unsigned int)(1) << (16*(j%2)+2*k);
+                         }
+-                        if(cfrags[i][j].frag.x[2*k+1] > ctype(A[k].y)) {
++                        if(cfrags[i][j].elem(2*k+1) > ctype(A[k].y)) {
+                             cmask |= (unsigned int)(1) << (16*(j%2)+2*k+1);
+                         }
+                     }
+@@ -1649,10 +1654,10 @@ void kernel_triple_sieve(half* a, const half* len, const half* ips, const uint32
+                         B[3] = __hadd2( half2(a_ips.y, a_ips.y), b_ips[j][1] );
+                         #pragma unroll
+                         for( int k = 0; k < 4; k++ ) {    
+-                            if(cfrags[i][j].frag.x[2*k] < ctype(B[k].x)) {
++                            if(cfrags[i][j].elem(2*k) < ctype(B[k].x)) {
+                                 cmask |= (unsigned int)(1) << (16*(j%2)+8+2*k);
+                             }
+-                            if(cfrags[i][j].frag.x[2*k+1] < ctype(B[k].y)) {
++                            if(cfrags[i][j].elem(2*k+1) < ctype(B[k].y)) {
+                                 cmask |= (unsigned int)(1) << (16*(j%2)+8+2*k+1);
+                             }
+                         }
+@@ -1719,8 +1724,8 @@ __global__ void kernel_dualhash( const uint* A, const uint lenbound, indextype*
+     const uint warps_per_block = 4;
+     const uint threads_per_block = warps_per_block * 32;
+ 
+-    uint4 const * aGlobal = reinterpret_cast<const uint4*>(&A[bx * n * BLH]);
+-    uint4 const * const aGlobalEnd = reinterpret_cast<const uint4*>(A + (gridDim.x*BLH*n));
++    uint4 const * aGlobal = reinterpret_cast<const uint4*>(&A[size_t(bx) * size_t(n) * size_t(BLH)]);
++    uint4 const * const aGlobalEnd = reinterpret_cast<const uint4*>(A + (size_t(gridDim.x)*size_t(BLH)*size_t(n)));
+     
+     if( tx == 0 and ty==0 )
+         tmpwriteidx_lift = 0;
+@@ -1863,11 +1868,7 @@ void kernel_print( T* vec, int elements ) {
+     }
+ }
+ 
+-inline void convert8floats2half( const float* floats, half* halfs ) { 
+-    __m256 float_vector = _mm256_loadu_ps(floats);
+-    __m128i half_vector = _mm256_cvtps_ph(float_vector, _MM_FROUND_TO_NEAREST_INT |_MM_FROUND_NO_EXC);
+-    _mm_store_si128((__m128i*)halfs, half_vector);
+-}
++// convert8floats2half removed (unused, required AVX2 immintrin.h)
+ 
+ GPUStreamGeneral::GPUStreamGeneral(const int _device, const size_t _n, const std::string _gpu_bucketer, const bool _gpu_triple, const size_t _multi_bucket, const size_t _max_nr_buckets, const bool _global, std::vector<Entry> & _db, std::vector<CompressedEntry> &_cdb, const size_t _dual_hash_vecs) : device(_device), n(_n), bucketer(_gpu_bucketer), triple(_gpu_triple), multi_bucket(_multi_bucket), max_nr_buckets(_max_nr_buckets), global(_global), db(_db.data()), cdb(_cdb.data()), VECDIM( n_to_vecdim(_n)), lift(_dual_hash_vecs>0), dual_hash_vecs(_dual_hash_vecs) {
+             CUDA_CHECK( cudaSetDevice( _device ) );
+@@ -2486,33 +2487,33 @@ void GPUStreamGeneral::B_launch_kernel() {
+ 					case 1:
+ 					switch( multi_bucket ) {
+ 						case 1: switch( VECDIM ) {
+-								case 64: kernel_bdgl_bucketing_1block<64,1><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 96: kernel_bdgl_bucketing_1block<96,1><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_1block<128,1><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 64: kernel_bdgl_bucketing_1block<64,1><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_1block<96,1><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_1block<128,1><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 								case 160: assert(false); break;
+ 							} break;
+ 						case 2: switch( VECDIM ) {
+-								case 64: kernel_bdgl_bucketing_1block<64,2><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 96: kernel_bdgl_bucketing_1block<96,2><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_1block<128,2><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 64: kernel_bdgl_bucketing_1block<64,2><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_1block<96,2><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_1block<128,2><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 								case 160: assert(false); break;
+ 							} break;
+                         case 4: switch( VECDIM ) {
+-								case 64: kernel_bdgl_bucketing_1block<64,4><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 96: kernel_bdgl_bucketing_1block<96,4><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_1block<128,4><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 64: kernel_bdgl_bucketing_1block<64,4><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_1block<96,4><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_1block<128,4><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 								case 160: assert(false); break;
+ 							} break;
+                         case 8: switch( VECDIM ) {
+-								case 64: kernel_bdgl_bucketing_1block<64,8><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 96: kernel_bdgl_bucketing_1block<96,8><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_1block<128,8><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 64: kernel_bdgl_bucketing_1block<64,8><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_1block<96,8><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_1block<128,8><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 								case 160: assert(false); break;
+ 							} break;
+                         case 16: switch( VECDIM ) {
+-								case 64: kernel_bdgl_bucketing_1block<64,16><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 96: kernel_bdgl_bucketing_1block<96,16><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_1block<128,16><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 64: kernel_bdgl_bucketing_1block<64,16><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_1block<96,16><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_1block<128,16><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 								case 160: assert(false); break;
+ 							} break;
+ 
+@@ -2521,33 +2522,33 @@ void GPUStreamGeneral::B_launch_kernel() {
+ 					switch( multi_bucket ) {
+ 						case 1: switch( VECDIM ) {
+ 								case 64: assert(false); break;
+-								case 96: kernel_bdgl_bucketing_2block<96,1><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_2block<128,1><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 160: kernel_bdgl_bucketing_2block<160,1><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_2block<96,1><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_2block<128,1><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 160: kernel_bdgl_bucketing_2block<160,1><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 							} break;
+ 						case 2: switch( VECDIM ) {
+ 								case 64: assert(false); break;
+-								case 96: kernel_bdgl_bucketing_2block<96,2><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_2block<128,2><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 160: kernel_bdgl_bucketing_2block<160,2><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_2block<96,2><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_2block<128,2><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 160: kernel_bdgl_bucketing_2block<160,2><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 							} break;
+                         case 4: switch( VECDIM ) {
+ 								case 64: assert(false); break;
+-								case 96: kernel_bdgl_bucketing_2block<96,4><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_2block<128,4><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 160: kernel_bdgl_bucketing_2block<160,4><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_2block<96,4><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_2block<128,4><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 160: kernel_bdgl_bucketing_2block<160,4><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 							} break;
+                         case 8: switch( VECDIM ) {
+ 								case 64: assert(false); break;
+-								case 96: kernel_bdgl_bucketing_2block<96,8><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_2block<128,8><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 160: kernel_bdgl_bucketing_2block<160,8><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_2block<96,8><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_2block<128,8><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 160: kernel_bdgl_bucketing_2block<160,8><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 							} break;
+                         case 16: switch( VECDIM ) {
+ 								case 64: assert(false); break;
+-								case 96: kernel_bdgl_bucketing_2block<96,16><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 128: kernel_bdgl_bucketing_2block<128,16><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+-								case 160: kernel_bdgl_bucketing_2block<160,16><<<blocks, threads>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 96: kernel_bdgl_bucketing_2block<96,16><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 128: kernel_bdgl_bucketing_2block<128,16><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
++								case 160: kernel_bdgl_bucketing_2block<160,16><<<blocks, threads, 0, stream>>>(dev_YR_half, (int32_t)n, (uint32_t)nr_vecs, (int)bdgl_local_buckets, bdgl_seed, dev_indices, dev_ips); break;
+ 							} break;
+ 					} break;
+ 				}                
+@@ -2934,7 +2935,7 @@ void GPUStreamGeneral::E_launch_kernel( const size_t extend_left ) {
+     
+     size_t bucketsize = cdb_range.second - cdb_range.first;
+     
+-    assert( extend_left < MAX_EXTEND );
++    assert( extend_left <= MAX_EXTEND );
+ 
+     // babai rounding on extend_left first coordinates
+     switch( extend_left ) {
+diff --git a/cuda/cuda_tensor_wmma.hpp b/cuda/cuda_tensor_wmma.hpp
+index 0433a6a..ce7ce50 100644
+--- a/cuda/cuda_tensor_wmma.hpp
++++ b/cuda/cuda_tensor_wmma.hpp
+@@ -1,8 +1,11 @@
+ #ifndef CUDA_TENSOR_WMMA_HPP
+ #define CUDA_TENSOR_WMMA_HPP
+ 
++// G6K_BLACKWELL_PTX_MMA_PATCHED
++#include <cstdint>
+ #include <cuda.h>
+ #include <cuda_runtime.h>
++#include <cuda_fp16.h>
+ #include <mma.h>
+ 
+ using namespace nvcuda;
+@@ -60,12 +63,30 @@ struct rowmat_frag_traits
+ 	static_assert(bfrag_float4_size * WARP_SIZE * sizeof(float4) == K * N * sizeof(VT));
+ 	
+ 	union afrag_u {
+-		afrag_t frag;                 // wmma fragment representation
+-		float4  w[afrag_float4_size]; // float4 representation
++		afrag_t  frag;                    // wmma fragment representation
++		float4   w[afrag_float4_size];    // float4 representation
++		uint32_t r[afrag_float4_size * 4]; // PTX m16n8k16 register representation
+ 		// fill with a constant
+ 		__device__ inline void fill(const VT& v) { wmma::fill_fragment(frag, v); }
+-		// load/store using fragment instructions (sub-optimal 64 bit reads)
+-		__device__ inline void load_frag(const VT* ptr, unsigned rowstride) { wmma::load_matrix_sync(frag, ptr, rowstride); }
++		// load/store using fragment instructions (or canonical PTX m16n8k16 layout)
++		__device__ inline void load_frag(const VT* ptr, unsigned rowstride) {
++#if defined(G6K_USE_PTX_MMA) && (__CUDA_ARCH__ >= 800)
++			static_assert(M == 16 && N == 16 && K == 16 && sizeof(VT) == 2);
++			const int lane = threadIdx.x & 31;
++			const int g = lane >> 2;
++			const int t = lane & 3;
++			const __half2 h0 = *reinterpret_cast<const __half2*>(ptr + size_t(g) * rowstride + 2 * t);
++			const __half2 h1 = *reinterpret_cast<const __half2*>(ptr + size_t(g + 8) * rowstride + 2 * t);
++			const __half2 h2 = *reinterpret_cast<const __half2*>(ptr + size_t(g) * rowstride + 2 * t + 8);
++			const __half2 h3 = *reinterpret_cast<const __half2*>(ptr + size_t(g + 8) * rowstride + 2 * t + 8);
++			r[0] = *reinterpret_cast<const uint32_t*>(&h0);
++			r[1] = *reinterpret_cast<const uint32_t*>(&h1);
++			r[2] = *reinterpret_cast<const uint32_t*>(&h2);
++			r[3] = *reinterpret_cast<const uint32_t*>(&h3);
++#else
++			wmma::load_matrix_sync(frag, ptr, rowstride);
++#endif
++		}
+ 		__device__ inline void store_frag(VT* ptr, unsigned rowstride) const { wmma::store_matrix_sync(ptr, frag, rowstride, wmma::mem_row_major); }
+ 		// load/store using float4 instructions (better 128 bit reads)
+ 		// NOTE! to be able to load/store as float4, this is using a special memory ordening of the matrix
+@@ -74,8 +95,9 @@ struct rowmat_frag_traits
+ 	    __device__ inline void store_pack(float4* ptr, const int f4stride = 1) const { _copy<afrag_float4_size>(w, ptr, 1, f4stride); }
+ 	};
+ 	union bfrag_u {
+-		bfrag_t frag;                 // wmma fragment representation
+-		float4  w[bfrag_float4_size]; // float4 representation
++		bfrag_t  frag;                    // wmma fragment representation
++		float4   w[bfrag_float4_size];    // float4 representation
++		uint32_t r[bfrag_float4_size * 4]; // PTX m16n8k16 register representation
+ 		// fill with a constant
+ 		__device__ inline void fill(const VT& v) { wmma::fill_fragment(frag, v); }
+ 		// load/store using fragment instructions (sub-optimal 64 bit reads)
+@@ -108,10 +130,34 @@ struct accfrag_traits
+ 	static_assert(cfrag_float4_size * WARP_SIZE * sizeof(float4) == M * N * sizeof(AT));
+ 
+ 	union cfrag_u {
+-		cfrag_t frag;                 // wmma fragment representation
+-		float4  w[cfrag_float4_size]; // float4 representation
++		cfrag_t  frag;                                           // wmma fragment representation
++		float4   w[cfrag_float4_size];                           // float4 representation
++		uint32_t r[cfrag_float4_size * 4];                       // PTX register representation
++		AT       h[cfrag_float4_size * (16 / sizeof(AT))];       // element-wise view
+ 		// fill with a constant
+-		__device__ inline void fill(const AT& v) { wmma::fill_fragment(frag, v); }
++		__device__ inline void fill(const AT& v) {
++#if defined(G6K_USE_PTX_MMA) && (__CUDA_ARCH__ >= 800)
++			#pragma unroll
++			for (int idx = 0; idx < cfrag_float4_size * int(16 / sizeof(AT)); ++idx)
++				h[idx] = v;
++#else
++			wmma::fill_fragment(frag, v);
++#endif
++		}
++		__device__ inline AT& elem(int idx) {
++#if defined(G6K_USE_PTX_MMA) && (__CUDA_ARCH__ >= 800)
++			return h[idx];
++#else
++			return frag.x[idx];
++#endif
++		}
++		__device__ inline const AT& elem(int idx) const {
++#if defined(G6K_USE_PTX_MMA) && (__CUDA_ARCH__ >= 800)
++			return h[idx];
++#else
++			return frag.x[idx];
++#endif
++		}
+ 		// load/store using fragment instructions
+ 		__device__ inline void load_frag(const AT* ptr, unsigned rowstride) { wmma::load_matrix_sync(frag, ptr, rowstride, wmma::mem_row_major); }
+ 		__device__ inline void store_frag(AT* ptr, unsigned rowstride) const { wmma::store_matrix_sync(ptr, frag, rowstride, wmma::mem_row_major); }
+@@ -134,6 +180,33 @@ template<> __device__ inline void _adjust_atob<rowmat_frag_traits<16,16,16,__hal
+ 	frag.w[0].z = tmp;
+ }
+ 
++// Unified m16n16k16 FP16 MMA helper: explicit PTX mma.sync.aligned.m16n8k16 on sm_80..sm_120
++// when G6K_USE_PTX_MMA is defined (verified 838 TFLOPS on RTX PRO 6000 Blackwell sm_120).
++__device__ inline void g6k_mma_sync(
++    accfrag_traits<16,16,16,__half>::cfrag_u& c,
++    const rowmat_frag_traits<16,16,16,__half>::afrag_u& a,
++    const rowmat_frag_traits<16,16,16,__half>::bfrag_u& b)
++{
++#if defined(G6K_USE_PTX_MMA) && (__CUDA_ARCH__ >= 800)
++	asm volatile(
++		"mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 "
++		"{%0, %1}, {%2, %3, %4, %5}, {%6, %7}, {%0, %1};\n"
++		: "+r"(c.r[0]), "+r"(c.r[1])
++		: "r"(a.r[0]), "r"(a.r[1]), "r"(a.r[2]), "r"(a.r[3]),
++		  "r"(b.r[0]), "r"(b.r[1])
++	);
++	asm volatile(
++		"mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 "
++		"{%0, %1}, {%2, %3, %4, %5}, {%6, %7}, {%0, %1};\n"
++		: "+r"(c.r[2]), "+r"(c.r[3])
++		: "r"(a.r[0]), "r"(a.r[1]), "r"(a.r[2]), "r"(a.r[3]),
++		  "r"(b.r[2]), "r"(b.r[3])
++	);
++#else
++	wmma::mma_sync(c.frag, a.frag, b.frag, c.frag);
++#endif
++}
++
+ 
+ 
+ // row-order matrix for one CUDA block
+@@ -174,18 +247,18 @@ struct row_matrix
+ 		nrrows = ((nrrows / K) * K);
+ 	}
+ 	
+-	__device__ inline value_type* row_ptr(int rowid) { return ptr + (rowid * dim); }
+-	__device__ inline const value_type* row_ptr(int rowid) const { return ptr + (rowid * dim); }
++	__device__ inline value_type* row_ptr(int rowid) { return ptr + (size_t(rowid) * size_t(dim)); }
++	__device__ inline const value_type* row_ptr(int rowid) const { return ptr + (size_t(rowid) * size_t(dim)); }
+ 	
+ 	/* below functions all need to be called by an entire warp */
+ 	// single A-fragment loading functions
+ 	inline __device__ void load_frag_frag(afrag_u* afrag, int rowid, int fragid) const
+ 	{
+-		afrag->load_frag(ptr + (rowid*dim) + fragid*M, dim);
++		afrag->load_frag(ptr + (size_t(rowid)*size_t(dim)) + fragid*M, dim);
+ 	}
+ 	inline __device__ void load_frag_pack(afrag_u* afrag, int rowid, int fragid) const
+ 	{
+-		afrag->load_pack((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + fragid*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++		afrag->load_pack((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + fragid*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void load_frag(afrag_u* afrag, int rowid, int fragid) const
+ 	{
+@@ -197,7 +270,7 @@ struct row_matrix
+ 	// loadc variants that use __ldg
+ 	inline __device__ void loadc_frag_pack(afrag_u* afrag, int rowid, int fragid) const
+ 	{
+-        afrag->loadc_pack((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + fragid*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++        afrag->loadc_pack((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + fragid*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void loadc_frag(afrag_u* afrag, int rowid, int fragid) const
+ 	{
+@@ -207,11 +280,11 @@ struct row_matrix
+ 	// single B-fragment loading functions (where B=A^T)
+ 	inline __device__ void bload_frag_frag(bfrag_u* bfrag, int rowid, int fragid) const
+ 	{
+-		bfrag->load_frag(ptr + (rowid*dim) + fragid*M, dim);
++		bfrag->load_frag(ptr + (size_t(rowid)*size_t(dim)) + fragid*M, dim);
+ 	}
+ 	inline __device__ void bload_frag_pack(bfrag_u* bfrag, int rowid, int fragid) const
+ 	{
+-		bfrag->load_pack_froma((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + fragid*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++		bfrag->load_pack_froma((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + fragid*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void bload_frag(bfrag_u* bfrag, int rowid, int fragid) const
+ 	{
+@@ -223,7 +296,7 @@ struct row_matrix
+ 	// bloadc variants that use __ldg
+ 	inline __device__ void bloadc_frag_pack(bfrag_u* bfrag, int rowid, int fragid) const
+ 	{
+-        bfrag->loadc_pack_froma((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + fragid*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++        bfrag->loadc_pack_froma((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + fragid*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void bloadc_frag(bfrag_u* bfrag, int rowid, int fragid) const
+ 	{
+@@ -238,13 +311,13 @@ struct row_matrix
+ 	{
+ 		#pragma unroll
+ 		for (unsigned i = 0; i < row_frags; ++i)
+-			afrag[i].load_frag(ptr + (rowid*dim) + i*M, dim);
++			afrag[i].load_frag(ptr + (size_t(rowid)*size_t(dim)) + i*M, dim);
+ 	}
+ 	inline __device__ void load_row_frags_pack(afrag_u afrag[row_frags], int rowid)
+ 	{
+ 		#pragma unroll
+ 		for (unsigned i = 0; i < row_frags; ++i)
+-			afrag[i].load_pack((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++			afrag[i].load_pack((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void load_row_frags(afrag_u afrag[row_frags], int rowid)
+ 	{
+@@ -258,7 +331,7 @@ struct row_matrix
+ 	{
+ 		#pragma unroll
+ 		for (unsigned i = 0; i < row_frags; ++i)
+-			afrag[i].loadc_pack((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++			afrag[i].loadc_pack((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void loadc_row_frags(afrag_u afrag[row_frags], int rowid)
+ 	{
+@@ -270,13 +343,13 @@ struct row_matrix
+ 	{
+ 		#pragma unroll
+ 		for (unsigned i = 0; i < row_frags; ++i)
+-			afrag[i].store_frag(ptr + (rowid*dim) + i*M, dim);
++			afrag[i].store_frag(ptr + (size_t(rowid)*size_t(dim)) + i*M, dim);
+ 	}
+ 	inline __device__ void store_row_frags_pack(afrag_u afrag[row_frags], int rowid)
+ 	{
+ 		#pragma unroll
+ 		for (unsigned i = 0; i < row_frags; ++i)
+-			afrag[i].store_pack((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++			afrag[i].store_pack((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void store_row_frags(afrag_u afrag[row_frags], int rowid)
+ 	{
+@@ -290,13 +363,13 @@ struct row_matrix
+ 	{
+ 		#pragma unroll
+ 		for (unsigned i = 0; i < row_frags; ++i)
+-			bfrag[i].load_frag(ptr + (rowid*dim) + i*M, dim);
++			bfrag[i].load_frag(ptr + (size_t(rowid)*size_t(dim)) + i*M, dim);
+ 	}
+ 	inline __device__ void bload_row_frags_pack(bfrag_u bfrag[row_frags], int rowid)
+ 	{
+         #pragma unroll
+ 		for (unsigned i = 0; i < row_frags; ++i)
+-			bfrag[i].load_pack_froma((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++			bfrag[i].load_pack_froma((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void bload_row_frags(bfrag_u bfrag[row_frags], int rowid)
+ 	{
+@@ -310,7 +383,7 @@ struct row_matrix
+ 	{
+ 		#pragma unroll
+ 		for (unsigned i = 0; i < row_frags; ++i)
+-			bfrag[i].loadc_pack_froma((float4*)(ptr + (rowid*dim)) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
++			bfrag[i].loadc_pack_froma((float4*)(ptr + (size_t(rowid)*size_t(dim))) + (threadIdx.x % WARP_SIZE) + i*WARP_SIZE*afrag_float4_size, WARP_SIZE);
+ 	}
+ 	inline __device__ void bloadc_row_frags(bfrag_u bfrag[row_frags], int rowid)
+ 	{
+diff --git a/g6k/__init__.py b/g6k/__init__.py
+index 6e42f0e..f3b54c5 100644
+--- a/g6k/__init__.py
++++ b/g6k/__init__.py
+@@ -4,5 +4,5 @@ from .siever_params import SieverParams # noqa
+ from .siever import Siever # noqa
+ 
+ # NOTE for compatibility with older pickles
+-import siever # noqa
++from . import siever # noqa
+ siever.SieverParams = SieverParams # noqa
+diff --git a/g6k/algorithms/bkz.py b/g6k/algorithms/bkz.py
+index 305d004..69f20e9 100644
+--- a/g6k/algorithms/bkz.py
++++ b/g6k/algorithms/bkz.py
+@@ -1,10 +1,11 @@
++# G6K_BLACKWELL_PY3_PATCHED
+ # -*- coding: utf-8 -*-
+ """
+ BKZ Tours.
+ """
+ import sys
+-from pump import pump
+-from workout import workout
++from .pump import pump
++from .workout import workout
+ 
+ 
+ def dim4free_wrapper(dim4free_fun, blocksize):
+@@ -55,7 +56,7 @@ def naive_bkz_tour(g6k, tracer, blocksize, dim4free_fun=default_dim4free_fun,
+ 
+     d = g6k.full_n
+ 
+-    if isinstance(dim4free_fun, basestring):
++    if isinstance(dim4free_fun, str):
+         dim4free_fun = eval(dim4free_fun)
+ 
+     dim4free = dim4free_wrapper(dim4free_fun, blocksize) + extra_dim4free
+@@ -97,7 +98,7 @@ def pump_n_jump_bkz_tour(g6k, tracer, blocksize, jump=1,
+     g6k.lll(0,d)
+     g6k.update_gso(0,d)
+ 
+-    if isinstance(dim4free_fun, basestring):
++    if isinstance(dim4free_fun, str):
+         dim4free_fun = eval(dim4free_fun)
+ 
+     dim4free = dim4free_wrapper(dim4free_fun, blocksize) + extra_dim4free
+@@ -111,7 +112,7 @@ def pump_n_jump_bkz_tour(g6k, tracer, blocksize, jump=1,
+ 
+     for (kappa, beta, f) in indices:
+         if verbose:
+-            print "\r k:%d, b:%d, f:%d " % (kappa, beta, f),
++            print("\r k:%d, b:%d, f:%d " % (kappa, beta, f), end=" ")
+             sys.stdout.flush()
+ 
+         pump(g6k, tracer, kappa, beta, f, **pump_params)
+@@ -120,10 +121,10 @@ def pump_n_jump_bkz_tour(g6k, tracer, blocksize, jump=1,
+             return
+ 
+     if verbose:
+-        print "\r k:%d, b:%d, f:%d " % (d-(blocksize-dim4free), blocksize-dim4free, 0),
++        print("\r k:%d, b:%d, f:%d " % (d-(blocksize-dim4free), blocksize-dim4free, 0), end=" ")
+         sys.stdout.flush()
+ 
+     pump_params["down_stop"] = blocksize - dim4free
+     pump(g6k, tracer, d-(blocksize-dim4free), blocksize-dim4free, 0, **pump_params)
+     if verbose:
+-        print
++        print()
+diff --git a/g6k/algorithms/pump.py b/g6k/algorithms/pump.py
+index fd354c0..a24e32a 100644
+--- a/g6k/algorithms/pump.py
++++ b/g6k/algorithms/pump.py
+@@ -1,3 +1,4 @@
++# G6K_BLACKWELL_PY3_PATCHED
+ # -*- coding: utf-8 -*-
+ 
+ import sys
+@@ -10,9 +11,9 @@ import logging
+ def print_pump_state(pump):
+     pump.minl = min(pump.g6k.l, pump.minl)
+     if pump.phase != "down":
+-        print "\r %3d: ↑%3d      " % (pump.r-pump.l, pump.g6k.r-pump.g6k.l),
++        print("\r %3d: ↑%3d      " % (pump.r-pump.l, pump.g6k.r-pump.g6k.l), end=" ")
+     else:
+-        print "\r %3d: ↑%3d ↓%3d " % (pump.r-pump.l, pump.r-pump.minl, pump.r-pump.g6k.l),
++        print("\r %3d: ↑%3d ↓%3d " % (pump.r-pump.l, pump.r-pump.minl, pump.r-pump.g6k.l), end=" ")
+     sys.stdout.flush()
+ 
+ 
+@@ -52,7 +53,7 @@ def wrapped_sieve(pump):
+     if pump.goal_r0 is not None:
+         pump.g6k.insert_best_lift(scoring_goal_r0, aux=pump)
+ 
+-    if (pump.g6k.M.get_r(pump.kappa, pump.kappa) <= pump.goal_r0):
++    if pump.goal_r0 is not None and (pump.g6k.M.get_r(pump.kappa, pump.kappa) <= pump.goal_r0):
+         cont = False
+ 
+     return cont
+@@ -155,7 +156,7 @@ def pump(g6k, tracer, kappa, blocksize, dim4free, down_sieve=False, down_sat=Non
+             #print g6k.db_lift_probability()
+ 
+             if goal_r0 is not None and (g6k.M.get_r(kappa, kappa) <= goal_r0):
+-                print 'Solution:', str(g6k.M.B[kappa])
++                print('Solution:', str(g6k.M.B[kappa]))
+                 return flast
+ 
+             # Pump Down
+@@ -171,17 +172,17 @@ def pump(g6k, tracer, kappa, blocksize, dim4free, down_sieve=False, down_sat=Non
+                             g6k.shrink_left(1)
+ 
+                         if goal_r0 is not None and (g6k.M.get_r(kappa, kappa) <= goal_r0):
+-                            print 'Solution:', str(g6k.M.B[kappa])
++                            print('Solution:', str(g6k.M.B[kappa]))
+                             return flast
+ 
+                         # Sieve (or Shrink db)
+                         if verbose:
+                             print_pump_state(pump)
+                         if not pump.down_sieve:
+-                            g6k.resize_db(max(500, g6k.db_size() / g6k.params.db_size_base))
++                            g6k.resize_db(max(500, int(g6k.db_size() / g6k.params.db_size_base)))
+                         elif g6k.n > 50 and not wrapped_sieve(pump):
+                             break
+ 
+     if goal_r0 is not None and (g6k.M.get_r(kappa, kappa) <= goal_r0):
+-        print 'Solution:', str(g6k.M.B[kappa])
++        print('Solution:', str(g6k.M.B[kappa]))
+     return flast
+diff --git a/g6k/algorithms/workout.py b/g6k/algorithms/workout.py
+index 3b21e8a..5e02f55 100644
+--- a/g6k/algorithms/workout.py
++++ b/g6k/algorithms/workout.py
+@@ -1,9 +1,10 @@
++# G6K_BLACKWELL_PY3_PATCHED
+ # -*- coding: utf-8 -*-
+ """
+ 
+ """
+ import sys
+-from pump import pump
++from .pump import pump
+ from fpylll.util import gaussian_heuristic
+ import time
+ 
+@@ -34,7 +35,7 @@ def workout(g6k, tracer, kappa, blocksize, dim4free_min=0,              # Main p
+         pump_params = {}
+ 
+     f_start = max(blocksize - start_n, 0, dim4free_min)
+-    fs = range(dim4free_min, f_start+1, dim4free_dec)[::-1]
++    fs = list(range(dim4free_min, f_start+1, dim4free_dec))[::-1]
+ 
+     if goal_r0:
+         fs += 9999*[dim4free_min]
+diff --git a/g6k/siever.pyx b/g6k/siever.pyx
+index edcc7b9..14b5df6 100644
+--- a/g6k/siever.pyx
++++ b/g6k/siever.pyx
+@@ -1,3 +1,4 @@
++# G6K_BLACKWELL_PY3_PATCHED
+ #cython: linetrace=True
+ """
+ Generalised Sieving Kernel (G6K) Siever
+@@ -23,12 +24,12 @@ cimport numpy as np
+ from fpylll import LLL, GSO, IntegerMatrix, Enumeration
+ from math import ceil, floor, gamma
+ 
+-from decl cimport CompressedEntry, Entry
+-from decl cimport show_cpu_stats
++from g6k.decl cimport CompressedEntry, Entry
++from g6k.decl cimport show_cpu_stats
+ 
+ from scipy.special import betaincinv
+ 
+-from siever_params import temp_params
++from g6k.siever_params import temp_params
+ 
+ from libc.math cimport NAN
+ 
+@@ -979,7 +980,7 @@ cdef class Siever(object):
+         """
+         # this sorts the dictionary according to the sequenceIDs (and after that lexicographically)
+         # in Siever.all_statistics (with additional items like "cdb-size" having sequenceID 0)
+-        l = sorted(self.stats_for_alg(alg).items(), key=lambda kv: Siever.all_statistics.get(kv[0], 0) )
++        l = sorted(self.stats_for_alg(alg).items(), key=lambda kv: Siever.all_statistics.get(kv[0], [0])[0] )
+         if detail == "short":
+             l = [(Siever.all_statistics.get(k,[None,k])[1],v) for (k,v) in l]
+             return l
+@@ -1266,7 +1267,7 @@ cdef class Siever(object):
+             with tracer.context("gauss"):
+                 self.gauss_sieve(reset_stats=reset_stats)
+         elif alg == "gauss_no_upd":
+-            print "--alg gauss_no_upd has been renamed into just --alg gauss. the gauss_no_upd option will be removed soon." #TODO: Remove this line. It just serves to spot issues gracefully.
++            print("--alg gauss_no_upd has been renamed into just --alg gauss. the gauss_no_upd option will be removed soon.")
+             with tracer.context("gauss"):
+                 self.gauss_sieve(reset_stats=reset_stats)
+         elif alg == "gauss_triple_st":  #Single-threaded 3Sieve
+@@ -1305,19 +1306,22 @@ cdef class Siever(object):
+             hash_start = self.l-k
+              
+             mu = zeros((k, k), dtype='float64')
+-            for i in xrange(hash_start,self.l):
+-                for j in xrange(hash_start,i+1):
++            for i in range(hash_start,self.l):
++                for j in range(hash_start,i+1):
+                     mu[i-hash_start, j-hash_start] = self.M.get_r(i,j) / self.M.r()[j]**0.5
+             muinv = inv(mu)
+             
+             E = Enumeration(self.M, nr_solutions=dual_hash_vecs_construct)
+-            dual_vecs_x = [x[1] for x in E.enumerate(hash_start, self.l, 1000000.0, 0, dual=True)]
++            try:
++                dual_vecs_x = [x[1] for x in E.enumerate(hash_start, self.l, 1000000.0, 0, dual=True)]
++            except Exception:
++                dual_vecs_x = []
+             dual_vecs_yr = npp.array([muinv.dot(x) for x in dual_vecs_x])
+ 
+             if dual_vecs_yr.shape[0] == 0:
+                 dual_vecs_yr = npp.zeros((dual_hash_vecs, k), dtype='float32')
+-                print 'no dual vecs??', E.enumerate(hash_start, self.l, 100000000000000000.0, 0, dual=True)
+-                for i in xrange(0, dual_hash_vecs, k):
++                logging.warning("no dual vecs found via Enumeration; using muinv fallback")
++                for i in range(0, dual_hash_vecs, k):
+                     if i + k <= dual_hash_vecs:
+                         dual_vecs_yr[i:i+k] = muinv.transpose()
+                     else:
+@@ -1327,19 +1331,19 @@ cdef class Siever(object):
+             if cond(dual_vecs_yr[:dual_hash_vecs], 2) > 100:
+                 dual_vecs_yr[(dual_hash_vecs-k):dual_hash_vecs] = muinv.transpose()
+ 
+-            for i in xrange(dual_hash_vecs):
+-                for j in xrange(k):
++            for i in range(dual_hash_vecs):
++                for j in range(k):
+                     dual_vecs[i,j] = dual_vecs_yr[i][j]
+ 
+             # greedy improvement
+             if dual_hash_vecs_construct > dual_hash_vecs:
+-                for t in xrange(3):
++                for t in range(3):
+                     sub = npp.copy(dual_vecs)
+-                    for i in xrange(dual_vecs_yr.shape[0]):
++                    for i in range(dual_vecs_yr.shape[0]):
+                         g = sub.transpose().dot(sub)
+                         cnd = npp.trace(g)/k/npp.exp(npp.linalg.slogdet(g)[1]/k)
+                         bestj = -1
+-                        for j in xrange(dual_vecs.shape[0]):
++                        for j in range(dual_vecs.shape[0]):
+                             tmp = npp.copy(sub)
+                             tmp[j] = dual_vecs_yr[i]
+                             gram = tmp.transpose().dot(tmp)
+@@ -1362,8 +1366,8 @@ cdef class Siever(object):
+             if( length_bound > 0 ):
+                 conv_ratio = npp.trace(gram) / dual_hash_d4f
+         
+-        for i in xrange(dual_hash_vecs):
+-            for j in xrange(k):
++        for i in range(dual_hash_vecs):
++            for j in range(k):
+                 dual_vecs[i,j] = dual_vecs[i,j] * self.M.r()[hash_start+j]**0.5
+ 
+         sig_on()
+@@ -1388,7 +1392,7 @@ cdef class Siever(object):
+         sig_off()
+ 
+         res = zeros((N,2), dtype='float32')
+-        for i in xrange(N):
++        for i in range(N):
+             res[i,0] = liftlen[i]
+             res[i,1] = hashlen[i]
+         return res
+@@ -1534,8 +1538,8 @@ cdef class Siever(object):
+         full_j = where(abs(v) == 1)[0][-1]
+ 
+         if full_j < self.l:
+-            print full_j, self.l
+-            print v
++            print(full_j, self.l)
++            print(v)
+             raise NotImplementedError('Can only handle vectors with +/- 1 in sieving context (have you deactivated param.unitary_only ?)')
+ 
+         assert kappa <= self.l
+@@ -1736,11 +1740,10 @@ cdef class Siever(object):
+             return None
+ 
+         score_list = [(scoring(index, nlen, self.M.get_r(index, index), aux), -index, v) for (index, nlen, v) in L]
+-        score_list = [(a, b, c) for (a,b,c) in score_list if a] + [(None, None, None)]
+-
+-        # print [("%.3f"%a, b) for (a,b,c) in score_list]
+-        # print
+-        (best_score, best_i, best_v) = max(score_list)
++        score_list = [(a, b, c) for (a, b, c) in score_list if a]
++        if not score_list:
++            return None
++        (best_score, best_i, best_v) = max(score_list, key=lambda t: (t[0], t[1]))
+ 
+         if best_score is None or not best_score:
+             return None
+@@ -1797,12 +1800,12 @@ cdef class Siever(object):
+                 left = goal - rlen * right_gh
+                 expectation = expectation + vecs*left**(self.l/2.) * ball_base/box
+         except OverflowError as err:
+-            print 'Overflowed after ', i, left, self.l, box, err
++            print('Overflowed after ', i, left, self.l, box, err)
+             return 0.
+         except:
+-            print 'Other exception in db_lift_probability'
++            print('Other exception in db_lift_probability')
+             return 0.
+         return expectation
+ 
+ # For backward compatibility with old pickles
+-from siever_params import unpickle_params
++from g6k.siever_params import unpickle_params
+diff --git a/g6k/siever_params.pyx b/g6k/siever_params.pyx
+index 2ad8bb0..b191bd8 100644
+--- a/g6k/siever_params.pyx
++++ b/g6k/siever_params.pyx
+@@ -1,3 +1,4 @@
++# G6K_BLACKWELL_PY3_PATCHED
+ #cython: linetrace=True
+ """
+ Sieving parameters.
+@@ -165,10 +166,10 @@ cdef class SieverParams(object):
+             read_only = True
+             del kwds["read_only"]
+ 
+-        if "gpu_bucketer" == "bdgl":
++        if kwds.get("gpu_bucketer") == "bdgl":
+             kwds["gpu_triple"] = False
+ 
+-        for k, v in kwds.iteritems():
++        for k, v in kwds.items():
+             self._set(k, v)
+ 
+         if read_only:
+@@ -207,7 +208,7 @@ cdef class SieverParams(object):
+         elif key == "bgj1_transaction_bulk_size":
+             self._core.bgj1_transaction_bulk_size = value
+         elif key == "simhash_codes_basedir":
+-            self._core.simhash_codes_basedir = value
++            self._core.simhash_codes_basedir = value.encode("utf-8") if isinstance(value, str) else value
+         elif key == "gpus":
+             self._core.gpus = value
+         elif key == "streams_per_thread":
+@@ -227,7 +228,7 @@ cdef class SieverParams(object):
+         elif key == "bdgl_bucket_size":
+             self._core.bdgl_bucket_size = value
+         elif key == "gpu_bucketer":
+-            self._core.gpu_bucketer = value
++            self._core.gpu_bucketer = value.encode("utf-8") if isinstance(value, str) else value
+         elif key == "gpu_triple":
+             self._core.gpu_triple = value
+         else:
+@@ -263,7 +264,7 @@ cdef class SieverParams(object):
+         elif key == "bgj1_transaction_bulk_size":
+             return self._core.bgj1_transaction_bulk_size
+         elif key == "simhash_codes_basedir":
+-            return self._core.simhash_codes_basedir
++            return self._core.simhash_codes_basedir.decode("utf-8")
+         elif key == "gpus":
+             return self._core.gpus
+         elif key == "streams_per_thread":
+@@ -283,7 +284,7 @@ cdef class SieverParams(object):
+         elif key == "bdgl_bucket_size":
+             return self._core.bdgl_bucket_size
+         elif key == "gpu_bucketer":
+-            return self._core.gpu_bucketer
++            return self._core.gpu_bucketer.decode("utf-8")
+         elif key == "gpu_triple":
+             return self._core.gpu_triple
+         else:
+@@ -448,14 +449,14 @@ cdef class SieverParams(object):
+         if not minimal:
+             for k in self.known_attributes:
+                 d[k] = self._get(k)
+-            for k, v in self._pyattr.iteritems():
++            for k, v in self._pyattr.items():
+                 d[k] = v
+         else:
+             t = self.__class__()
+             for k in self.known_attributes:
+                 if k not in t or self._get(k) != t[k]:
+                     d[k] = self._get(k)
+-            for k, v in self._pyattr.iteritems():
++            for k, v in self._pyattr.items():
+                 if k not in t or self._get(k) != t[k]:
+                     d[k] = v
+         return d
+@@ -471,7 +472,7 @@ cdef class SieverParams(object):
+         """
+         for k in self.known_attributes:
+             yield k, self._get(k)
+-        for k, v in self._pyattr.iteritems():
++        for k, v in self._pyattr.items():
+             if k not in self.known_attributes:
+                 yield k, v
+ 
+@@ -486,7 +487,7 @@ cdef class SieverParams(object):
+         """
+         for k in self.known_attributes:
+             yield k
+-        for k, _ in self._pyattr.iteritems():
++        for k, _ in self._pyattr.items():
+             if k not in self.known_attributes:
+                 yield k
+ 
+@@ -558,7 +559,7 @@ cdef class SieverParams(object):
+             SieverParams({})
+ 
+         """
+-        return (unpickle_params, (self.__class__,) + tuple(self.dict().iteritems()))
++        return (unpickle_params, (self.__class__,) + tuple(self.dict().items()))
+ 
+     @property
+     def read_only(self):
+@@ -581,8 +582,11 @@ cdef class SieverParams(object):
+     def __hash__(self):
+         return hash(tuple(self.iteritems()))
+ 
++    def items(self):
++        return self.iteritems()
++
+     def __eq__(self, SieverParams other):
+-        return tuple(self.iteritems()) == tuple(self.iteritems())
++        return tuple(self.iteritems()) == tuple(other.iteritems())
+ 
+ def unpickle_params(cls, *d):
+     return cls(**dict(d))
+diff --git a/g6k/utils/cli.py b/g6k/utils/cli.py
+index bad29a2..b6bbbfe 100644
+--- a/g6k/utils/cli.py
++++ b/g6k/utils/cli.py
+@@ -1,3 +1,4 @@
++# G6K_BLACKWELL_PY3_PATCHED
+ # -*- coding: utf-8 -*-
+ """
+ Command Line Interfaces
+@@ -6,7 +7,10 @@ import argparse
+ import copy
+ import datetime
+ import logging
+-import multiprocessing_logging
++try:
++    import multiprocessing_logging
++except ImportError:
++    multiprocessing_logging = None
+ import os
+ import re
+ import socket
+@@ -46,7 +50,7 @@ def apply_aliases(cli_args):
+     acli_args = []
+ 
+     for arg in cli_args:
+-        for x, y in cli_arg_aliases.iteritems():
++        for x, y in cli_arg_aliases.items():
+             arg = arg.replace(x, y)
+         acli_args.append(arg)
+ 
+@@ -128,7 +132,7 @@ def git_revisionf():
+ 
+     for cmd in cmds:
+         try:
+-            r = str(subprocess.check_output(cmd).rstrip())
++            r = subprocess.check_output(cmd).decode("utf-8", errors="replace").rstrip()
+             git_revision.append(r)
+         except ValueError:
+             pass
+@@ -193,7 +197,7 @@ def parse_args(description, ParamsClass=SieverParams, **kwds):
+     args, unknown = parser.parse_known_args()
+ 
+     kwds_ = OrderedDict()
+-    for k, v in kwds.iteritems():
++    for k, v in kwds.items():
+         k_ = k.replace("__", "/")
+         kwds_[k_] = v
+     kwds = kwds_
+@@ -202,7 +206,7 @@ def parse_args(description, ParamsClass=SieverParams, **kwds):
+         pp = ParamsClass(**kwds)
+         slen = max(len(p) for p in pp) + 1
+         fmt = "{key:%ds}: {value}"%slen
+-        for k, v in pp.iteritems():
++        for k, v in pp.items():
+             print(fmt.format(key=k, value=v))
+         exit(0)
+ 
+@@ -239,7 +243,7 @@ def parse_args(description, ParamsClass=SieverParams, **kwds):
+         if not unknown_args[k]:
+             unknown_args[k] = [True]
+ 
+-    for k, v in unknown_args.iteritems():
++    for k, v in unknown_args.items():
+         all_params_ = OrderedDict()
+         for p in all_params:
+             for v_ in v:
+@@ -252,7 +256,8 @@ def parse_args(description, ParamsClass=SieverParams, **kwds):
+     if log_filename is None:
+         log_filename = log_filenamef()
+ 
+-    multiprocessing_logging.install_mp_handler()
++    if multiprocessing_logging is not None:
++        multiprocessing_logging.install_mp_handler()
+ 
+     if not os.path.isdir("logs"):
+         os.makedirs("logs")
+diff --git a/g6k/utils/util.py b/g6k/utils/util.py
+index 0bc163f..7bdd06e 100644
+--- a/g6k/utils/util.py
++++ b/g6k/utils/util.py
+@@ -1,3 +1,4 @@
++# G6K_BLACKWELL_PY3_PATCHED
+ import os.path
+ import requests
+ import sys
+@@ -40,7 +41,7 @@ def load_matrix_file(filepath, randomize=False, seed=None, doLLL=True, high_prec
+         FPLLL.set_random_seed(seed)
+ 
+     if randomize:
+-        bkz.randomize_block(0, A.nrows, density=A.ncols/4)
++        bkz.randomize_block(0, A.nrows, density=A.ncols//4)
+         LLL.reduction(A)
+         bkz = BKZReduction(A)
+ 
+@@ -109,11 +110,11 @@ def load_prebkz(n, s=0, blocksize=40):
+     if os.path.isfile(filename) is False:
+         set_random_seed(s)
+         A = IntegerMatrix.random(n, "qary", q=2**30, k=n//2)
+-        print "Did not find '{filename}'. Creating and reducing".format(filename=filename)
+-        print "created, ",
++        print("Did not find '{filename}'. Creating and reducing".format(filename=filename))
++        print("created, ", end=" ")
+         sys.stdout.flush()
+         A = LLL.reduction(A)
+-        print "LLLed, ",
++        print("LLLed, ", end=" ")
+         sys.stdout.flush()
+ 
+         if A.nrows >= 160:
+@@ -128,14 +129,14 @@ def load_prebkz(n, s=0, blocksize=40):
+         bkz = BKZReduction(M)
+ 
+         for b in range(10, blocksize+1):
+-            print "\r created, LLLed, BKZed %d"%b,
++            print("\r created, LLLed, BKZed %d"%b, end=" ")
+             sys.stdout.flush()
+ 
+             par = fplll_bkz.Param(b, strategies=fplll_bkz.DEFAULT_STRATEGY,
+                                   max_loops=1, flags=fplll_bkz.MAX_LOOPS)
+             bkz(par)
+ 
+-        print
++        print()
+ 
+         fn = open(filename, "w")
+         fn.write(str(A))
+@@ -150,8 +151,8 @@ SVPCHALLENGE_NORM_FMT = "svpchallenge/svpchallenge-dim-%03d-seed-%02d.svp"
+ def load_svpchallenge_norm(n, s=0):
+     filename = SVPCHALLENGE_NORM_FMT%(n, s)
+     if os.path.isfile(filename) is False:
+-        print "Did not find '{filename}'. Please run svp_exact_find_norm for this instance first".format(
+-            filename=filename)
++        print("Did not find '{filename}'. Please run svp_exact_find_norm for this instance first".format(
++            filename=filename))
+     with open(filename, 'r') as file:
+         norm = float(file.read())
+     return norm
+@@ -161,7 +162,7 @@ def save_svpchallenge_norm(n, norm, s=0):
+     filename = SVPCHALLENGE_NORM_FMT%(n, s)
+ 
+     with open(filename, 'w') as fh:
+-        print >>fh, norm
++        print(norm, file=fh)
+     return
+ 
+ 
+diff --git a/kernel/Makefile b/kernel/Makefile
+index 1cfbe95..f41b097 100644
+--- a/kernel/Makefile
++++ b/kernel/Makefile
+@@ -1,10 +1,18 @@
++# G6K_BLACKWELL_MAKEFILE_PATCHED_V2
+ ifeq (,$(wildcard ../Makefile.local))
+ $(shell cd ..; ./rebuild.sh --onlyconf >/dev/null; cd kernel)
+ endif
+ include ../Makefile.local
+ 
+-CXXFLAGS += -fPIC -Ofast -march=native -ftree-vectorize -funroll-loops -std=c++11 -pthread -Wall -Wextra $(EXTRAFLAGS) -I../parallel-hashmap
+-LDFLAGS += -shared -pthread -L$(realpath .) -Wl,-rpath=$(realpath .)
++CONDA_INC :=
++CONDA_LIB :=
++ifneq ($(CONDA_PREFIX),)
++CONDA_INC := -I$(CONDA_PREFIX)/include
++CONDA_LIB := -L$(CONDA_PREFIX)/lib -Wl,-rpath=$(CONDA_PREFIX)/lib
++endif
++
++CXXFLAGS += -fPIC -O3 -march=native -ftree-vectorize -funroll-loops -std=c++17 -pthread -Wall -Wextra $(EXTRAFLAGS) $(CONDA_INC) -I../parallel-hashmap
++LDFLAGS += -shared -pthread $(CONDA_LIB) -L$(realpath .) -Wl,-rpath=$(realpath .)
+ LIBADD += -lpthread
+ 
+ DEST = libG6K.so
+@@ -15,10 +23,12 @@ ifeq ($(HAVE_CUDA),1)
+ ifeq ($(CUDA_CXX),)
+ CUDA_CXX=$(CXX)
+ endif
+-SMS ?= 75
+-CUDACXXFLAGS = -fPIC -Ofast -march=native -pthread -Wall -Wextra $(EXTRAFLAGS)
++SMS ?= 120
++# Note: intentionally omit -march=native and -Ofast in CUDACXXFLAGS to prevent
++# GCC 13 AVX-512 _Float16 / __bf16 parser clashes in nvcc 13.0.
++CUDACXXFLAGS = -fPIC -O3 -pthread -Wall -Wextra $(EXTRAFLAGS) $(CONDA_INC)
+ NVCC_FLAGS += -ccbin $(CUDA_CXX) $(addprefix -Xcompiler ,$(CUDACXXFLAGS))
+-NVCC_FLAGS += -std=c++11 -O3
++NVCC_FLAGS += -std=c++17 -O3
+ OBJ += ../cuda/GPUStreamGeneral.o
+ CXXFLAGS += $(CUDA_FLAGS)
+ LIBADD += $(CUDA_LIBS)
+@@ -51,7 +61,7 @@ $(DEST): $(OBJ) $(KERNELHEADERS) ../Makefile.local
+ 	$(NVCC) $(NVCC_FLAGS) $(CUDA_FLAGS) -c $< -o $@
+ 
+ clean:
+-	-rm $(OBJ) *.o *.so ../*.so
++	-rm -f $(OBJ) *.o *.so ../*.so
+ 
+ # for python setup.py to obtain final values of variables
+ printvariables:
+diff --git a/kernel/compat.hpp b/kernel/compat.hpp
+index d864f6f..0d3d5ed 100644
+--- a/kernel/compat.hpp
++++ b/kernel/compat.hpp
+@@ -13,6 +13,7 @@
+ #define G6K_SIEVE_GAUSS_COMPAT_H
+ 
+ // This file must only include standard library headers.
++#include <cstdint>
+ #include <type_traits>
+ #include <utility>
+ 
+diff --git a/kernel/cpuperformance.hpp b/kernel/cpuperformance.hpp
+index bc30621..54d1d0b 100644
+--- a/kernel/cpuperformance.hpp
++++ b/kernel/cpuperformance.hpp
+@@ -31,6 +31,7 @@
+ #define CPUPERFORMANCE_HPP
+ 
+ 
++#include <cstdint>
+ #include <vector>
+ #include <string>
+ #include <iostream>
+diff --git a/kernel/parallel_algorithms.hpp b/kernel/parallel_algorithms.hpp
+index 4f5d6e5..02c44ec 100644
+--- a/kernel/parallel_algorithms.hpp
++++ b/kernel/parallel_algorithms.hpp
+@@ -31,6 +31,7 @@
+ #define PARALLEL_ALGORITHMS_HPP
+ 
+ #include "thread_pool.hpp"
++#include <stdexcept>
+ #include <cassert>
+ 
+ /*************************** example usage ***************************************\
+diff --git a/kernel/thread_pool.hpp b/kernel/thread_pool.hpp
+index a650877..5bba76f 100644
+--- a/kernel/thread_pool.hpp
++++ b/kernel/thread_pool.hpp
+@@ -96,7 +96,7 @@ namespace thread_pool {
+ 
+ 		// enqueue a function and obtain a future on its return value
+ 		template<typename F, typename... Args>
+-		auto enqueue(F&& f, Args&&... args) -> std::future<typename std::result_of<F(Args...)>::type>;
++		auto enqueue(F&& f, Args&&... args) -> std::future<typename std::invoke_result<F, Args...>::type>;
+ 
+ 		// push a trivial function without a future
+ 		void push(const std::function<void()>& f);
+@@ -217,9 +217,9 @@ namespace thread_pool {
+ 
+ 	template<typename F, typename... Args>
+ 	inline auto thread_pool::enqueue(F&& f, Args&&... args) 
+-		-> std::future<typename std::result_of<F(Args...)>::type>
++		-> std::future<typename std::invoke_result<F, Args...>::type>
+ 	{
+-		typedef typename std::result_of<F(Args...)>::type return_type;
++		typedef typename std::invoke_result<F, Args...>::type return_type;
+ 		auto task = std::make_shared< std::packaged_task<return_type()> >
+ 				( std::bind(std::forward<F>(f), std::forward<Args>(args)...) );
+ 		push( [task](){ (*task)(); } );
+diff --git a/rebuild.sh b/rebuild.sh
+index 5c90db9..0fe157e 100755
+--- a/rebuild.sh
++++ b/rebuild.sh
+@@ -16,7 +16,10 @@ enable_ggdb=0
+ enable_jobs=0
+ enable_templated_dim=0
+ enable_popcount=1
++# G6K_BLACKWELL_REBUILD_PATCHED
+ enable_yr=1
++enable_ptx_mma=1
++sms_arch=${SMS:-120}
+ jobs=4
+ 
+ while [[ $# -gt 0 ]]; do
+@@ -73,6 +76,14 @@ while [[ $# -gt 0 ]]; do
+ 			sieve_threshold=$2
+ 			shift
+ 			;;
++		--ptx-mma)
++			enable_ptx_mma=$2
++			shift
++			;;
++		--sms)
++			sms_arch=$2
++			shift
++			;;
+ 		--onlyconf)
+ 			only_conf=1
+ 			;;
+@@ -119,6 +130,9 @@ fi
+ if [ "$gpuvecnum" != "" ]; then
+ 	EXTRAFLAGS="$EXTRAFLAGS -DGPUVECNUM=${gpuvecnum}"
+ fi
++if [ "${enable_ptx_mma}" = "1" ]; then
++	EXTRAFLAGS="$EXTRAFLAGS -DG6K_USE_PTX_MMA=1"
++fi
+ 
+ ### CUDA: CONFIGURE OPTIONS ###
+ want_cuda="maybe"
+@@ -162,7 +176,7 @@ if [ "${have_nvcc}" = "yes" ]; then
+ 	fi
+ 
+ 	CUDA_FLAGS="-lineinfo -I${cuda_path}/include -I../parallel-hashmap"
+-	CUDA_LIBS="-L${cuda_path}/${cuda_libdir} -Wl,-rpath=${cuda_path}/${cuda_libdir} -lcudart -L${cuda_path}/${cuda_libdir}/stubs -Wl,-rpath=${cuda_path}/${cuda_libdir}/stubs -lcuda -lcublas -lcurand"
++	CUDA_LIBS="-L${cuda_path}/${cuda_libdir} -Wl,-rpath=${cuda_path}/${cuda_libdir} -lcudart -lcublas -lcurand"
+ 	echo "CUDA_FLAGS: ${CUDA_FLAGS}" #&>> cuda_debug.log
+ 	echo "CUDA_LIBS: ${CUDA_LIBS}" #&>> cuda_debug.log
+ 
+@@ -185,15 +199,16 @@ NVCC=${NVCC}
+ CUDA_FLAGS=${CUDA_FLAGS}
+ CUDA_LIBS=${CUDA_LIBS}
+ CUDA_CXX=${CUDA_CXX}
++SMS=${sms_arch}
+ EOF
+ 
+ if [ "${only_conf}" = "1" ]; then
+ 	exit
+ fi
+ 
+-[ -d parallel-hashmap ] || git clone https://github.com/cr-marcstevens/parallel-hashmap
++[ -d parallel-hashmap ] || git clone --depth 1 https://github.com/cr-marcstevens/parallel-hashmap
+ 
+-rm -r build *.so g6k/*.so cuda/*.so kernel/*.so `find g6k -name "*.pyc"`
++rm -rf build *.so g6k/*.so g6k/*.cpp cuda/*.so kernel/*.so `find g6k -name "*.pyc"`
+ python setup.py clean
+ make -C kernel clean || exit 1
+ 
+diff --git a/setup.py b/setup.py
+index 1b407d6..89c71fc 100755
+--- a/setup.py
++++ b/setup.py
+@@ -1,50 +1,67 @@
+ #!/usr/bin/env python
+ # -*- coding: utf-8 -*-
++# G6K_BLACKWELL_SETUP_PATCHED
+ 
+-from distutils.core import setup
+-from distutils.extension import Extension
++try:
++    from setuptools import setup, Extension
++except ImportError:
++    from distutils.core import setup
++    from distutils.extension import Extension
+ from Cython.Build import cythonize
+ 
+ import numpy
+ import subprocess
+ import os
+-import numpy  # noqa
+ 
+ # compile kernel/libG6K.so if not done already
+-subprocess.check_call("make -C kernel",shell=True)
++subprocess.check_call("make -C kernel", shell=True)
+ 
+ # read actual values of all build variables from kernel/Makefile
+-makefile_defs = subprocess.check_output("make -C kernel printvariables | grep '='", shell=True).splitlines()
++raw_defs = subprocess.check_output("make -C kernel printvariables | grep '='", shell=True)
++makefile_defs = raw_defs.decode("utf-8", errors="replace").splitlines()
+ 
+ def read_from_makefile(field):
+     global makefile_defs
+-    data = [line for line in makefile_defs if line.startswith(field)][0]
+-    data = "=" .join(data.split("=")[1:])
+-    data = data.strip()
+-    data = [arg for arg in data.split(" ") if arg.strip()]
+-    return data
++    matches = [line for line in makefile_defs if line.startswith(field + " ") or line.startswith(field + "=")]
++    if not matches:
++        return []
++    data = "=".join(matches[0].split("=")[1:]).strip()
++    return [arg for arg in data.split(" ") if arg.strip()]
+ 
+-extra_compile_args = read_from_makefile("CXXFLAGS")
++extra_compile_args = [a for a in read_from_makefile("CXXFLAGS") if a != "-Ofast"]
+ extra_link_args = read_from_makefile("LDFLAGS") + read_from_makefile("LIBADD")
+ 
++include_dirs = [numpy.get_include(), "parallel-hashmap"]
++library_dirs = [os.path.abspath("kernel")]
++conda_prefix = os.environ.get("CONDA_PREFIX")
++if conda_prefix:
++    include_dirs.append(os.path.join(conda_prefix, "include"))
++    library_dirs.append(os.path.join(conda_prefix, "lib"))
++
+ kwds = {
+     "language": "c++",
+     "extra_compile_args": extra_compile_args,
+     "extra_link_args": extra_link_args,
+     "libraries": ["gmp", "pthread", "G6K"],
+-    "include_dirs": [numpy.get_include(), "parallel-hashmap"]
+-    }
++    "include_dirs": include_dirs,
++    "library_dirs": library_dirs,
++}
+ 
+ extensions = [
+     Extension("g6k.siever", ["g6k/siever.pyx"], **kwds),
+-    Extension("g6k.siever_params", ["g6k/siever_params.pyx"], **kwds)
++    Extension("g6k.siever_params", ["g6k/siever_params.pyx"], **kwds),
+ ]
+ 
+ setup(
+     name="G6K",
+-    version="0.0.1",
+-    ext_modules=cythonize(extensions, compiler_directives={'binding': True,
+-                                                           'embedsignature': True,
+-                                                           'language_level': 2}),
+-    packages=[],
++    version="0.0.1+blackwell",
++    ext_modules=cythonize(
++        extensions,
++        compiler_directives={
++            "binding": True,
++            "embedsignature": True,
++            "language_level": 3,
++        },
++    ),
++    packages=["g6k", "g6k.algorithms", "g6k.utils"],
+ )

@@ -1,0 +1,76 @@
+{
+  "budget_units_soft": 100.0,
+  "budget_units_hard": 150.0,
+  "rate_table_units_per_hour": {
+    "G4": 12.35,
+    "L4": 2.73,
+    "A100": 11.77,
+    "T4": 1.96
+  },
+  "runtimes": [
+    {
+      "runtime": "runtimes/svp161-g4-1",
+      "session": "runtimes/svp161-g4-1/sessions/main",
+      "accelerator": "G4",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "compute_cap": "12.0",
+      "vram_mib": 97887,
+      "cpu_cores": 48,
+      "ram_gib": 176,
+      "rate_units_per_hour": 12.35,
+      "created_utc": "2026-12-20T01:36:54Z",
+      "destroyed_utc": "2026-12-20T08:16:15Z",
+      "status": "deleted",
+      "uptime_seconds": 23961,
+      "estimated_units_spent": 82.2,
+      "token_expire_utc": "2026-12-20T09:00:25.850069733Z",
+      "final_result": {
+        "dimension": 161,
+        "seed": 32,
+        "stage": "pump_l1_f33_n128",
+        "best_norm": 3303.734251,
+        "best_norm_sq": 10914660,
+        "gh_ratio": 1.035124,
+        "verified": true
+      }
+    },
+    {
+      "runtime": "runtimes/svp161-g4-defend",
+      "session": "runtimes/svp161-g4-defend/sessions/main",
+      "accelerator": "G4",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "compute_cap": "12.0",
+      "vram_mib": 97887,
+      "cpu_cores": 48,
+      "ram_gib": 176,
+      "rate_units_per_hour": 12.35,
+      "created_utc": "2026-12-20T08:20:44Z",
+      "destroyed_utc": "2026-12-20T09:04:30Z",
+      "status": "evicted",
+      "uptime_seconds": 2626,
+      "estimated_units_spent": 9.01,
+      "token_expire_utc": "2026-12-20T09:20:44.514232753Z",
+      "purpose": "Follow-up d=130..132 run (reclaimed by Colab after ~38m idle kernel)"
+    },
+    {
+      "runtime": "runtimes/svp161-g4-defend3",
+      "session": "runtimes/svp161-g4-defend3/sessions/main",
+      "accelerator": "G4",
+      "gpu_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+      "compute_cap": "12.0",
+      "vram_mib": 97887,
+      "cpu_cores": 48,
+      "ram_gib": 176,
+      "rate_units_per_hour": 12.35,
+      "created_utc": "2026-12-20T09:12:27Z",
+      "destroyed_utc": "2026-12-20T09:56:20Z",
+      "status": "deleted",
+      "uptime_seconds": 2633,
+      "estimated_units_spent": 9.03,
+      "token_expire_utc": "2026-12-20T10:44:28.478427930Z",
+      "purpose": "Follow-up d=130..134 run (manually stopped and deleted at 09:56:20Z; Pos 45 norm 3304 kept as final HoF result)"
+    }
+  ],
+  "total_estimated_units_spent": 100.24,
+  "notes": "Experiment complete. svp161-g4-1 deleted 08:16:15Z (82.20u, Pos 45 norm 3304 / exact 3303.7343, norm_sq=10914660, seed 32, GH ratio 1.03512); svp161-g4-defend reclaimed ~09:04:30Z (9.01u); svp161-g4-defend3 manually stopped and deleted 09:56:20Z (9.03u). Grand total: 100.24 units. Zero active runtimes remaining."
+}
